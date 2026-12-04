@@ -3,13 +3,20 @@
 ARG CARES_VERSION=1.34.9
 ARG CURL_VERSION=8.23.0
 
-ARG LIBTORRENT_VERSION=v0.16.27
-ARG RTORRENT_VERSION=v0.16.27
+# renovate: datasource=github-tags depName=rakshasa/libtorrent
+ARG LIBTORRENT_VERSION=v0.16.28
+# renovate: datasource=github-tags depName=rakshasa/rtorrent
+ARG RTORRENT_VERSION=v0.16.28
 
+# renovate: datasource=github-tags depName=pobrn/mktorrent
 ARG MKTORRENT_VERSION=v1.1
 
-ARG RUTORRENT_VERSION=v5.3.23
+# renovate: datasource=github-tags depName=Novik/ruTorrent
+ARG RUTORRENT_VERSION=v5.3.25
+# renovate: datasource=github-tags depName=tomcdj71/dumptorrent
 ARG DUMPTORRENT_VERSION=v1.7.0
+# renovate: datasource=custom.unrar depName=unrar
+ARG UNRAR_VERSION=7.3.2
 
 ARG ALPINE_VERSION=3.24
 
@@ -93,6 +100,10 @@ ARG DUMPTORRENT_VERSION
 RUN git fetch origin "${DUMPTORRENT_VERSION}" && git checkout -q FETCH_HEAD
 RUN sed -i '1i #include <sys/time.h>' src/scrapec.c
 RUN rm -rf .git*
+
+FROM src AS src-unrar
+ARG UNRAR_VERSION
+RUN curl -sSL "https://www.rarlab.com/rar/unrarsrc-${UNRAR_VERSION}.tar.gz" | tar xz --strip 1
 
 FROM alpine:${ALPINE_VERSION} AS builder
 ARG ALPINE_PHP_VERSION
@@ -178,6 +189,11 @@ COPY --from=src-dumptorrent /src .
 RUN cmake -B build/ -DCMAKE_CXX_COMPILER=g++ -DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=Release -S .
 RUN cmake --build build/ --config Release --parallel $(nproc)
 RUN cp build/dumptorrent build/scrapec ${DIST_PATH}/usr/local/bin
+
+WORKDIR /usr/local/src/unrar
+COPY --from=src-unrar /src .
+RUN make CXXFLAGS="-O2" LDFLAGS="-pthread"
+RUN install -D -m 755 unrar ${DIST_PATH}/usr/local/bin/unrar
 RUN tree ${DIST_PATH}
 
 FROM alpine:${ALPINE_VERSION}
@@ -200,11 +216,6 @@ ENV PHP_VERSION="${ALPINE_PHP_VERSION}" \
 RUN echo "net.core.rmem_max = 67108864" >> /etc/sysctl.conf \
   && echo "net.core.wmem_max = 67108864" >> /etc/sysctl.conf \
   && sysctl -p
-
-# ruTorrent's unpack plugin requires unrar, which Alpine removed in 3.15.
-# Use the last Alpine release that packaged it until a replacement is available.
-RUN echo "@314 http://dl-cdn.alpinelinux.org/alpine/v3.14/main" >> /etc/apk/repositories \
-  && apk --update --no-cache add unrar@314
 
 RUN apk --update --no-cache upgrade \
   && apk --no-cache add \
